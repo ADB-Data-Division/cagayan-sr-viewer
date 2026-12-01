@@ -32,15 +32,7 @@
   #info b { color: #fff; } #info p { margin: 0 0 4px; } #info p:last-child { margin: 0; }
   #info button { float: right; margin-left: 8px; background: none; border: 0; color: #9aa7b0;
     cursor: pointer; font-size: 15px; }
-  .busy { position: absolute; top: 50%; z-index: 4; transform: translate(-50%, -50%);
-    display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 11px; border-radius: 999px;
-    background: rgba(17,22,26,.9); border: 1px solid #2c363d; box-shadow: 0 1px 8px rgba(0,0,0,.5);
-    font-size: 13px; color: #e8ecef; white-space: nowrap; pointer-events: none; }
-  .busy i { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(255,255,255,.25);
-    border-top-color: #fff; animation: spin .8s linear infinite; flex: none; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .busy i { animation-duration: 2.4s; } }
-  .busy.hidden, .hidden { display: none; }
+  .hidden { display: none; }
   @media (max-width: 560px) { #info { display: none; } }
 </style>
 </head>
@@ -50,8 +42,6 @@
   <div id="right" class="map"></div>
   <div id="divider"></div>
   <div id="handle" role="slider" aria-label="Comparison divider" tabindex="0">&#8596;</div>
-  <div id="bl" class="busy hidden" role="status"><i></i><span></span></div>
-  <div id="br" class="busy hidden" role="status"><i></i><span></span></div>
   <div id="pl" class="panel"><label for="sl">Left of the line</label><select id="sl"></select></div>
   <div id="pr" class="panel"><label for="sr">Right of the line</label><select id="sr"></select></div>
   <div id="info">
@@ -123,8 +113,6 @@ function place() {
   const x = Math.round(wrap.clientWidth * frac);
   rightEl.style.clipPath = `inset(0 0 0 ${x}px)`;
   divider.style.left = (x - 1) + "px"; handle.style.left = x + "px";
-  document.getElementById("bl").style.left = (x / 2) + "px";
-  document.getElementById("br").style.left = ((x + wrap.clientWidth) / 2) + "px";
 }
 function drag(e) {
   frac = Math.min(0.98, Math.max(0.02, (e.clientX - wrap.getBoundingClientRect().left) / wrap.clientWidth));
@@ -140,29 +128,10 @@ handle.addEventListener("keydown", (e) => {
 });
 window.addEventListener("resize", place); place();
 
-// Loading indicator per side: shown at once when a layer is chosen, and after a short delay when
-// tiles are still coming in (first load, panning, zooming); hidden when the map has everything.
-function busy(map, el, key) {
-  let timer = null;
-  const show = () => {
-    el.querySelector("span").textContent = "Loading " + LAYERS[state[key]].name + " \u2026";
-    el.classList.remove("hidden");
-  };
-  map.on("dataloading", () => {
-    if (timer || !el.classList.contains("hidden")) return;
-    timer = setTimeout(() => { timer = null; if (!map.loaded()) show(); }, 400);
-  });
-  map.on("idle", () => { clearTimeout(timer); timer = null; el.classList.add("hidden"); });
-  return show;
-}
-const showBusy = { l: busy(left, document.getElementById("bl"), "l"),
-                   r: busy(right, document.getElementById("br"), "r") };
-
 function wire(sel, map, key) {
   for (const [id, l] of Object.entries(LAYERS)) sel.add(new Option(l.name, id, false, id === state[key]));
   sel.addEventListener("change", () => {
     state[key] = sel.value;
-    showBusy[key]();
     // Put the chosen layer on top and keep the previous one underneath until the new tiles are in,
     // so the map never goes blank while loading.
     const apply = () => {
