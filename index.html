@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cagayan super-resolution, April 2026</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1114; color: #e8ecef;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #wrap { position: absolute; inset: 0; overflow: hidden; }
+  .map { position: absolute; inset: 0; }
+  #right { z-index: 1; }
+  #divider { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 3;
+    box-shadow: 0 0 4px rgba(0,0,0,.7); pointer-events: none; }
+  #handle { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+    border-radius: 50%; background: #fff; color: #1b2227; z-index: 4; cursor: ew-resize;
+    display: flex; align-items: center; justify-content: center; font-size: 17px;
+    box-shadow: 0 1px 6px rgba(0,0,0,.6); touch-action: none; user-select: none; }
+  .panel { position: absolute; top: 12px; z-index: 5; background: rgba(17,22,26,.88);
+    border: 1px solid #2c363d; border-radius: 8px; padding: 8px 10px; max-width: 44vw; }
+  #pl { left: 12px; } #pr { right: 12px; text-align: right; }
+  .panel label { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+    color: #9aa7b0; margin-bottom: 4px; }
+  select { font: inherit; background: #1b2227; color: #e8ecef; border: 1px solid #3a464e;
+    border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+  #info { position: absolute; left: 12px; bottom: 34px; z-index: 5; background: rgba(17,22,26,.88);
+    border: 1px solid #2c363d; border-radius: 8px; padding: 8px 10px; max-width: min(430px, 80vw);
+    font-size: 12.5px; color: #c6cfd5; }
+  #info b { color: #fff; } #info p { margin: 0 0 4px; } #info p:last-child { margin: 0; }
+  #info button { float: right; margin-left: 8px; background: none; border: 0; color: #9aa7b0;
+    cursor: pointer; font-size: 15px; }
+  .hidden { display: none; }
+  @media (max-width: 560px) { #info { display: none; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="left" class="map"></div>
+  <div id="right" class="map"></div>
+  <div id="divider"></div>
+  <div id="handle" role="slider" aria-label="Comparison divider" tabindex="0">&#8596;</div>
+  <div id="pl" class="panel"><label for="sl">Left of the line</label><select id="sl"></select></div>
+  <div id="pr" class="panel"><label for="sr">Right of the line</label><select id="sr"></select></div>
+  <div id="info">
+    <button id="close" aria-label="Hide">&times;</button>
+    <p><b>Cagayan, Sentinel-2 super-resolved from 10 m to 2.5 m.</b> Composite around 11 April 2026.</p>
+    <p>Drag the white handle to compare. <b>Stage 1</b> is the faithful product; <b>stage 2</b> is
+    sharper but its fine texture is generated. Open water is not included.</p>
+    <p>Areas imaged on other dates are brightness-matched to 11 April; the "before" layers show the
+    result without that step.</p>
+    <p>True colour, same stretch for all layers. Contains modified Copernicus Sentinel data 2026.</p>
+  </div>
+</div>
+<script>
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+const base = new URL(".", location.href).href;
+// The tile archives are too large for GitHub (100 MB per file), so they are served from object storage.
+const TILES = "https://f003.backblazeb2.com/file/abd-sr-data-public/cagayan-sr-2026-04/";
+const LAYERS = {
+  lr_reference: { name: "Sentinel-2 input (10 m)", file: "lr_reference", maxzoom: 13, resampling: "nearest" },
+  stage1_sr: { name: "Stage 1 SR (2.5 m)", file: "stage1_sr_v2", maxzoom: 15, resampling: "linear" },
+  stage2_sr: { name: "Stage 2 SR (2.5 m)", file: "stage2_sr_v2", maxzoom: 15, resampling: "linear" },
+  stage1_v1: { name: "Stage 1 SR, before date harmonisation", file: "stage1_sr_v1", maxzoom: 15, resampling: "linear" },
+  stage2_v1: { name: "Stage 2 SR, before date harmonisation", file: "stage2_sr_v1", maxzoom: 15, resampling: "linear" },
+};
+function style(active) {
+  const s = { version: 8, sources: {}, layers: [
+    { id: "bg", type: "background", paint: { "background-color": "#0d1114" } }] };
+  for (const [id, l] of Object.entries(LAYERS)) {
+    s.sources[id] = { type: "raster", url: "pmtiles://" + TILES + l.file + ".pmtiles", tileSize: 512,
+      maxzoom: l.maxzoom, attribution: "Contains modified Copernicus Sentinel data 2026" };
+    s.layers.push({ id, type: "raster", source: id,
+      layout: { visibility: id === active ? "visible" : "none" },
+      paint: { "raster-resampling": l.resampling, "raster-fade-duration": 0 } });
+  }
+  s.sources.aoi = { type: "geojson", data: base + "aoi.geojson" };
+  s.layers.push({ id: "aoi", type: "line", source: "aoi",
+    paint: { "line-color": "#ffd24a", "line-width": 1, "line-opacity": 0.7 } });
+  return s;
+}
+const q = new URLSearchParams(location.search);
+const pick = (k, d) => (LAYERS[q.get(k)] ? q.get(k) : d);
+const state = { l: pick("l", "lr_reference"), r: pick("r", "stage2_sr") };
+const opts = { bounds: [[120.96, 17.52], [122.34, 19.97]], fitBoundsOptions: { padding: 30 },
+  maxZoom: 18, minZoom: 6, dragRotate: false, pitchWithRotate: false, touchPitch: false };
+const left = new maplibregl.Map({ container: "left", style: style(state.l), hash: true, ...opts });
+const right = new maplibregl.Map({ container: "right", style: style(state.r),
+  attributionControl: false, ...opts });
+left.touchZoomRotate.disableRotation(); right.touchZoomRotate.disableRotation();
+left.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+left.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+
+let syncing = false;
+function sync(from, to) {
+  from.on("move", () => {
+    if (syncing) return;
+    syncing = true;
+    to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: 0, pitch: 0 });
+    syncing = false;
+  });
+}
+right.jumpTo({ center: left.getCenter(), zoom: left.getZoom() });
+sync(left, right); sync(right, left);
+
+const wrap = document.getElementById("wrap"), handle = document.getElementById("handle"),
+  divider = document.getElementById("divider"), rightEl = document.getElementById("right");
+let frac = 0.5;
+function place() {
+  const x = Math.round(wrap.clientWidth * frac);
+  rightEl.style.clipPath = `inset(0 0 0 ${x}px)`;
+  divider.style.left = (x - 1) + "px"; handle.style.left = x + "px";
+}
+function drag(e) {
+  frac = Math.min(0.98, Math.max(0.02, (e.clientX - wrap.getBoundingClientRect().left) / wrap.clientWidth));
+  place();
+}
+handle.addEventListener("pointerdown", (e) => { handle.setPointerCapture(e.pointerId);
+  handle.addEventListener("pointermove", drag); });
+handle.addEventListener("pointerup", () => handle.removeEventListener("pointermove", drag));
+handle.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") frac = Math.max(0.02, frac - 0.02);
+  else if (e.key === "ArrowRight") frac = Math.min(0.98, frac + 0.02); else return;
+  place();
+});
+window.addEventListener("resize", place); place();
+
+function wire(sel, map, key) {
+  for (const [id, l] of Object.entries(LAYERS)) sel.add(new Option(l.name, id, false, id === state[key]));
+  sel.addEventListener("change", () => {
+    state[key] = sel.value;
+    const apply = () => { for (const id of Object.keys(LAYERS))
+      map.setLayoutProperty(id, "visibility", id === sel.value ? "visible" : "none"); };
+    map.isStyleLoaded() ? apply() : map.once("idle", apply);
+    q.set(key, sel.value);
+    history.replaceState(null, "", "?" + q.toString() + location.hash);
+  });
+}
+wire(document.getElementById("sl"), left, "l");
+wire(document.getElementById("sr"), right, "r");
+document.getElementById("close").addEventListener("click", () =>
+  document.getElementById("info").classList.add("hidden"));
+</script>
+</body>
+</html>
